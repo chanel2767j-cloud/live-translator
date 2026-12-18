@@ -1,0 +1,1420 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>실시간 대화 통역 · 외국어 ↔ 한국어</title>
+<meta name="description" content="옆에 있는 외국인과 대화할 때, 상대방 말은 한글로, 내 말은 상대 언어로. 설치 없이 크롬에서 바로 쓰는 무료 대화 통역.">
+<meta name="theme-color" content="#080a0f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="대화통역">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  *,*::before,*::after{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  :root{
+    --bg:#070910; --bg2:#0c101a; --panel:#121826; --panel2:#1a2233; --line:#242e42;
+    --txt:#eef2fa; --muted:#8b95a9; --dim:#5f6a80;
+    --kr:#ffc53d; --fg:#5fe1c0; --accent:#5b8cff; --danger:#ff7a7a;
+    --kr-size:21.8px;
+  }
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  body{overscroll-behavior-y:none;overflow:hidden}
+  button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer}
+
+  #app{
+    position:relative;display:flex;flex-direction:column;
+    height:100vh;height:100dvh;max-height:100dvh;max-width:560px;margin:0 auto;
+    padding-bottom:env(safe-area-inset-bottom);overflow:hidden;
+  }
+
+  /* ── header ─────────────────────────────── */
+  .top{display:flex;align-items:center;gap:8px;padding:10px 12px 6px;flex:0 0 auto}
+  .brand{font-size:16.8px;font-weight:800;letter-spacing:-.2px;display:flex;align-items:center;gap:6px;min-width:0}
+  .brand .mark{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;flex:0 0 auto;
+    background:linear-gradient(145deg,#1d2740,#111726);border:1px solid var(--line);font-size:14.4px}
+  .brand .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .spacer{flex:1 1 auto}
+  .langbtn{display:flex;align-items:center;gap:5px;height:34px;padding:0 9px;border-radius:999px;
+    background:var(--panel);border:1px solid var(--line);font-size:15px;font-weight:700;white-space:nowrap;flex:0 0 auto}
+  .langbtn .fl{font-size:16.8px;line-height:1}
+  .langbtn .cv{color:var(--dim);font-size:10.8px}
+  .iconbtn{width:36px;height:36px;border-radius:50%;background:var(--panel);border:1px solid var(--line);
+    display:grid;place-items:center;font-size:16.8px;flex:0 0 auto}
+
+  /* ── status ─────────────────────────────── */
+  .status{display:flex;align-items:center;gap:7px;padding:0 14px 8px;font-size:16.5px;color:var(--muted);flex:0 0 auto}
+  .dot{width:7px;height:7px;border-radius:50%;background:#3a4356;flex:0 0 auto;transition:background .2s}
+  .status.on .dot{background:#37e2a0;box-shadow:0 0 0 0 rgba(55,226,160,.65);animation:pulse 1.6s infinite}
+  .status.busy .dot{background:var(--kr);box-shadow:0 0 0 0 rgba(255,197,61,.6);animation:pulse 1.4s infinite}
+  .status.err .dot{background:var(--danger)}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(55,226,160,.5)}70%{box-shadow:0 0 0 7px rgba(55,226,160,0)}100%{box-shadow:0 0 0 0 rgba(55,226,160,0)}}
+  #statusText{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ep{margin-left:auto;font-size:15px;color:var(--dim);white-space:nowrap;flex:0 0 auto}
+
+  /* ── column header (왼쪽: 상대방 | 오른쪽: 나) ── */
+  .colhdr{position:relative;flex:0 0 auto;display:grid;grid-template-columns:1fr 1fr;
+    border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--bg2)}
+  .colhdr::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;transform:translateX(-50%);
+    background:var(--line);pointer-events:none}
+  .colh{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+    padding:6px 4px 7px;min-width:0;white-space:nowrap;font-size:15.6px;font-weight:800;letter-spacing:-.2px}
+  .colh small{font-size:12.6px;font-weight:600;color:var(--muted);letter-spacing:0}
+  .colh.other{color:#9db4ff}
+  .colh.me{color:#ffd67a}
+
+  /* ── conversation log (v6: 독립 2컬럼 스택 · 위→아래 순서 · 가운데 세로선) ──
+     #log = 좌우 50:50 2열 그리드, #colOther(상대방)·#colMe(나) = 각자 세로 플렉스 컬럼.
+     상대방 카드는 왼쪽 컬럼 안에서, 내 카드는 오른쪽 컬럼 안에서 위→아래로 따로 쌓여
+     서로 높이가 달라도 지그재그로 어긋나지 않는다. */
+  .logwrap{position:relative;flex:1 1 auto;min-height:0;display:flex}
+  .logwrap::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;transform:translateX(-50%);
+    background:var(--line);pointer-events:none;z-index:1}
+  .log{flex:1 1 auto;min-width:0;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin;
+    padding:9px 12px 12px;display:grid;grid-template-columns:1fr 1fr;align-items:start;align-content:start;column-gap:10px}
+  .col{display:flex;flex-direction:column;gap:9px;min-width:0}
+
+  .card{position:relative;border-radius:14px;padding:10px 12px 11px;background:var(--panel);
+    border:1px solid var(--line);animation:pop .22s ease-out;min-width:0}
+  @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .card.other{border-left:3px solid var(--accent)}
+  .card.me{border-left:3px solid var(--kr)}
+  .card .meta{display:flex;align-items:center;gap:6px;font-size:15px;color:var(--dim);
+    letter-spacing:.2px;margin-bottom:4px;flex-wrap:wrap}
+  .card .who{font-weight:700}
+  .card.other .who{color:#9db4ff}
+  .card.me .who{color:#ffd67a}
+  .card .spk{margin-left:auto;width:32px;height:32px;border-radius:8px;background:#1b2334;flex:0 0 auto;
+    border:1px solid var(--line);display:grid;place-items:center;font-size:17.3px}
+  .card .spk:active{background:#25304a}
+  .card .tr{font-size:var(--kr-size);font-weight:800;line-height:1.35;letter-spacing:-.3px;
+    margin:0;word-break:break-word;overflow-wrap:anywhere}
+  .card.other .tr{color:var(--kr)}
+  .card.me .tr{color:var(--fg)}
+  body.kwhite .card.other .tr{color:#f2f5fb}
+  .card .src{margin:5px 0 0;font-size:18px;line-height:1.45;color:var(--muted);
+    word-break:break-word;overflow-wrap:anywhere}
+  .card.pending .tr{color:var(--dim);font-weight:700}
+  .card.pending .tr::after{content:"번역 중…";font-size:15.8px;margin-left:6px;color:var(--dim);font-weight:600}
+  .card.failed .tr{color:var(--danger);font-size:16.8px;font-weight:600}
+
+  /* ── live interim box (v6: 해당 컬럼 맨 아래에 표시) ── */
+  .live{display:none;min-width:0;border-radius:14px;padding:8px 10px 9px;
+    background:linear-gradient(180deg,#141c2e,#101725);border:1px solid #2c3a58;border-left:3px solid var(--accent);
+    animation:pop .22s ease-out}
+  .live.on{display:block}
+  .live.me{border-left-color:var(--kr)}
+  .live .lt{font-size:17.3px;color:var(--muted);line-height:1.35;display:-webkit-box;
+    -webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;overflow-wrap:anywhere}
+  .live .lv{font-size:16px;font-weight:800;line-height:1.35;color:#ffe08a;margin-top:3px;
+    display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;
+    word-break:break-word;overflow-wrap:anywhere;opacity:.95}
+  .live .lv.wait{color:var(--dim);font-weight:600;font-size:16px}
+
+  /* ── footer controls ────────────────────── */
+  .controls{flex:0 0 auto;padding:8px 10px calc(10px + env(safe-area-inset-bottom));background:var(--bg2);
+    border-top:1px solid var(--line)}
+  .toggles{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;padding-bottom:8px;min-width:0}
+  .toggles::-webkit-scrollbar{display:none}
+  .tg{flex:0 0 auto;height:33px;padding:0 3px;border-radius:999px;background:var(--panel);
+    border:1px solid var(--line);font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap;
+    display:flex;align-items:center;gap:2px;letter-spacing:-.3px}
+  .tg.on{color:var(--txt);border-color:#33405c;background:#1a2438}
+  .tg.on::before{content:"";width:5px;height:5px;border-radius:50%;background:#37e2a0}
+
+  /* ── v7: 번갈아 듣기(핑퐁 자동 교대) 토글 ── */
+  .pingbtn{width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+    min-height:52px;padding:5px 8px;margin-bottom:8px;border-radius:14px;
+    border:1px solid #3b3563;background:linear-gradient(160deg,#1d1a3a,#141329);
+    transition:transform .12s,background .15s,border-color .15s,box-shadow .15s}
+  .pingbtn:active{transform:scale(.985)}
+  .pingbtn b{font-size:18px;font-weight:800;letter-spacing:-.2px;color:#cfc8ff;white-space:nowrap}
+  .pingbtn small{font-size:14px;color:var(--muted);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+  .pingbtn.on{border-color:#8b7dff;background:linear-gradient(160deg,#2f2870,#1e1a47);
+    box-shadow:0 0 0 2px rgba(139,125,255,.6) inset,0 0 22px rgba(139,125,255,.38)}
+  .pingbtn.on b{color:#f0edff}
+  .pingbtn.on small{color:#c3bbf0}
+  .act.active.pingturn{box-shadow:0 0 0 3px rgba(139,125,255,.85) inset,0 0 22px rgba(139,125,255,.4)}
+
+  .actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .act{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+    min-height:88px;padding:4px 6px;border-radius:16px;border:1px solid var(--line);background:var(--panel);
+    transition:transform .12s,background .15s,border-color .15s}
+  .act:active{transform:scale(.975)}
+  .act .em{font-size:22.8px;line-height:1.1}
+  .act b{font-size:19.2px;font-weight:800;letter-spacing:-.3px;white-space:nowrap}
+  .act small{font-size:15px;color:var(--muted);white-space:nowrap}
+  .act.other{background:linear-gradient(160deg,#17233c,#121a2b);border-color:#2a3a5e}
+  .act.other b{color:#b9caff}
+  .act.me{background:linear-gradient(160deg,#2a2214,#1a1710);border-color:#4a3d20}
+  .act.me b{color:#ffd67a}
+  .act.active{box-shadow:0 0 0 2px rgba(91,140,255,.45) inset,0 0 18px rgba(91,140,255,.18)}
+  .act.me.active{box-shadow:0 0 0 2px rgba(255,197,61,.5) inset,0 0 18px rgba(255,197,61,.18)}
+  /* v8 — 자동 시작이 브라우저 정책으로 막혔을 때: 한 번 탭하면 시작되는 대기 표시 */
+  .act.waiting{box-shadow:0 0 0 2px rgba(139,125,255,.5) inset,0 0 20px rgba(139,125,255,.24)}
+  .act.waiting small{color:#c3bbf0}
+  .act.active .em{animation:bob 1s infinite}
+  @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+  .act .wv{position:absolute;top:7px;right:8px;display:none;gap:2px;align-items:flex-end;height:10px}
+  .act.active .wv{display:flex}
+  .wv i{width:2px;background:currentColor;border-radius:1px;animation:wave .9s infinite ease-in-out}
+  .wv i:nth-child(1){height:4px;animation-delay:0s}
+  .wv i:nth-child(2){height:9px;animation-delay:.15s}
+  .wv i:nth-child(3){height:6px;animation-delay:.3s}
+  @keyframes wave{0%,100%{transform:scaleY(.5)}50%{transform:scaleY(1)}}
+  .act.other.active{color:#b9caff}
+  .act.me.active{color:#ffd67a}
+
+  .hint{margin:6px 2px 0;font-size:15px;color:var(--dim);text-align:center;line-height:1.4}
+
+  /* ── notice (TTS 팩 없음 등) ─────────────── */
+  .notice{display:none;flex:0 0 auto;align-items:flex-start;gap:8px;margin:0 12px 8px;padding:8px 10px;border-radius:11px;
+    background:#241c0e;border:1px solid #4a3a1c;color:#ffd89a;font-size:16.5px;line-height:1.45}
+  .notice.on{display:flex}
+  .notice .nt{flex:1 1 auto;min-width:0}
+  .notice .nt b{color:#ffe6b8}
+  .notice button{flex:0 0 auto;font-size:15.8px;font-weight:800;color:#ffe6b8;background:#3a2d14;
+    border:1px solid #57431c;padding:4px 7px;border-radius:8px;white-space:nowrap}
+  .card .fixlang{margin-left:auto;font-size:14.4px;font-weight:800;color:#b9caff;background:#1a2438;
+    border:1px solid #2b3a58;border-radius:999px;padding:3px 7px;white-space:nowrap}
+  .card .spk{margin-left:8px}
+  .card .fixlang + .spk{margin-left:8px}
+
+  /* ── sheets ─────────────────────────────── */
+  .scrim{position:fixed;inset:0;background:rgba(3,5,10,.66);backdrop-filter:blur(2px);z-index:40;
+    opacity:0;Pointer-events:none;transition:opacity .18s}
+  .scrim.on{opacity:1;pointer-events:auto}
+  .sheet{position:fixed;left:0;right:0;bottom:0;z-index:41;background:#101625;border-top:1px solid var(--line);
+    border-radius:20px 20px 0 0;padding:14px 14px calc(16px + env(safe-area-inset-bottom));
+    max-width:560px;margin:0 auto;transform:translateY(105%);transition:transform .24s cubic-bezier(.2,.8,.3,1);
+    max-height:82dvh;overflow-y:auto}
+  .sheet.on{transform:none}
+  .sheet h3{margin:0 0 10px;font-size:18.7px;font-weight:800;color:var(--muted);letter-spacing:.3px}
+  .sheet .grab{width:36px;height:4px;border-radius:2px;background:#2a3448;margin:0 auto 12px}
+  .langlist{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .langopt{display:flex;align-items:center;gap:6px;padding:10px 10px;border-radius:12px;background:var(--panel);
+    border:1px solid var(--line);font-size:19.4px;font-weight:700;text-align:left;min-width:0}
+  .langopt .fl{font-size:24.5px;flex:0 0 auto}
+  .langopt .nm{min-width:0;overflow-wrap:anywhere}
+  .langopt.sel{border-color:var(--accent);background:#16213a;box-shadow:0 0 0 1px rgba(91,140,255,.35) inset}
+  .langopt .chk{margin-left:auto;color:var(--accent);font-size:17.3px;opacity:0;flex:0 0 auto}
+  .langopt.sel .chk{opacity:1}
+  .seg{display:flex;gap:6px;margin-bottom:14px}
+  .seg button{flex:1;height:44px;border-radius:10px;background:var(--panel);border:1px solid var(--line);
+    font-size:18px;font-weight:700;color:var(--muted)}
+  .seg button.on{background:#1a2438;color:var(--txt);border-color:#33405c}
+  .swatches{display:flex;gap:8px;margin-bottom:14px}
+  .sw{flex:1;height:46px;border-radius:10px;border:1px solid var(--line);display:grid;place-items:center;
+    font-size:21.6px;font-weight:800;background:var(--panel)}
+  .sw.on{border-color:#4a5a80;box-shadow:0 0 0 1px #4a5a80 inset}
+  .engines{font-size:16.5px;color:var(--muted);background:var(--panel);border:1px solid var(--line);
+    border-radius:12px;padding:9px 11px;line-height:1.6;margin-bottom:12px;overflow-wrap:anywhere}
+  .engines code{font-size:15.1px;color:#9fb2d8;background:#0d1420;padding:1px 5px;border-radius:5px;word-break:break-all}
+  .engines .ok{color:#4fe0a4}.engines .fail{color:var(--danger)}
+  .danger{width:100%;height:48px;border-radius:11px;background:#241419;border:1px solid #4a2430;
+    color:#ffb3b3;font-size:18px;font-weight:700}
+
+  .toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translate(-50%,12px);
+    z-index:60;background:#1d2740;border:1px solid #33405c;color:var(--txt);font-size:18px;font-weight:600;
+    padding:9px 14px;border-radius:11px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;
+    max-width:calc(100% - 32px);text-align:center;line-height:1.4}
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+
+  /* ── mirror ─────────────────────────────── */
+  #mirror{position:fixed;inset:0;z-index:50;background:#06080e;display:none;flex-direction:column}
+  #mirror.on{display:flex}
+  .mhalf{flex:1 1 0;min-height:0;display:flex;flex-direction:column;padding:14px 16px;position:relative;overflow:hidden}
+  .mhalf.far{transform:rotate(180deg);background:#0a0f1c;border-bottom:1px solid #1d2537}
+  .mhalf.near{background:#0d1220}
+  .mtag{font-size:13.2px;color:var(--dim);font-weight:700;letter-spacing:.3px;display:flex;align-items:center;gap:5px}
+  .mtext{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;text-align:center;
+    font-weight:800;letter-spacing:-.5px;line-height:1.3;overflow:hidden;word-break:break-word;overflow-wrap:anywhere;
+    padding:4px 0}
+  .mhalf.far .mtext{color:var(--fg);font-size:36px}
+  .mhalf.near .mtext{color:var(--kr);font-size:36px}
+  .mtext .src2{display:block;font-size:15px;font-weight:500;color:var(--muted);margin-top:7px;letter-spacing:0}
+  .mexit{position:absolute;top:10px;right:12px;width:34px;height:34px;border-radius:50%;background:#151c2b;
+    border:1px solid var(--line);display:grid;place-items:center;font-size:15.6px;color:var(--muted)}
+  .mactions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+  .mactions button{height:46px;border-radius:12px;font-size:15px;font-weight:800;border:1px solid var(--line);
+    background:#151d2e;color:var(--txt);white-space:nowrap}
+  .mactions button.active{border-color:var(--accent);background:#182541}
+  .mactions button.mping{grid-column:1 / -1;height:40px;border-color:#3b3563;background:#1b1a3a;color:#cfc8ff}
+  .mactions button.mping.active{border-color:#8b7dff;background:#2a2560;color:#f0edff;
+    box-shadow:0 0 0 1px rgba(139,125,255,.5) inset}
+  .mempty{color:var(--dim);font-size:18px;font-weight:600;text-align:center}
+
+  @media (max-height:700px){
+    :root{--kr-size:19.3px}
+    .act{min-height:74px}.act .em{font-size:20.4px}.act b{font-size:18px}
+    .pingbtn{min-height:42px;margin-bottom:6px}.pingbtn b{font-size:16.5px}.pingbtn small{font-size:13px}
+    .hint{display:none}
+  }
+  @media (min-width:520px){
+    :root{--kr-size:25.2px}
+    .act{min-height:92px}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand"><span class="mark">🌐</span><span class="nm">실시간 대화 통역</span></div>
+    <div class="spacer"></div>
+    <button class="langbtn" id="langBtn" aria-label="상대방 언어 선택">
+      <span class="fl" id="langFlag">🇺🇸</span><span id="langName">영어</span><span class="cv">▾</span>
+    </button>
+    <button class="iconbtn" id="setBtn" aria-label="설정">⚙</button>
+  </header>
+
+  <div class="status" id="status">
+    <span class="dot"></span>
+    <span id="statusText">준비됨 · 버튼을 눌러 시작</span>
+    <span class="ep" id="epInfo"></span>
+  </div>
+
+  <div class="notice" id="notice">
+    <span class="nt" id="noticeText"></span>
+    <button id="noticeRetry" type="button">다시 확인</button>
+    <button id="noticeClose" type="button">✕</button>
+  </div>
+
+  <div class="colhdr" id="colHdr">
+    <div class="colh other"><span>🗣️ 상대방</span><small>외국어→한글</small></div>
+    <div class="colh me"><span>🇰🇷 나</span><small>한국어→외국어</small></div>
+  </div>
+
+  <div class="logwrap">
+    <main class="log" id="log" aria-live="polite">
+      <div class="col" id="colOther">
+        <div class="live" id="live">
+          <div class="lt" id="liveSrc"></div>
+          <div class="lv" id="liveTr">듣는 중…</div>
+        </div>
+      </div>
+      <div class="col" id="colMe"></div>
+    </main>
+  </div>
+
+  <footer class="controls">
+    <div class="toggles">
+      <button class="tg on" id="contBtn" aria-pressed="true" title="연속 듣기" aria-label="연속 듣기">🎤 연속</button>
+      <button class="tg on" id="speakBtn" aria-pressed="true" title="자동 읽기 (양쪽 모두)" aria-label="자동 읽기 (상대방 말도 한국어로)">🔊 읽기</button>
+      <button class="tg on" id="autoBtn" aria-pressed="true" title="언어 자동 감지" aria-label="언어 자동 감지">🌐 자동</button>
+      <button class="tg" id="mirrorBtn" aria-pressed="false" title="마주보기" aria-label="마주보기">🙃 마주보기</button>
+      <button class="tg" id="sizeBtn" title="글자 크기" aria-label="글자 크기">가 보통</button>
+    </div>
+    <button class="pingbtn" id="pingBtn" type="button" aria-pressed="false">
+      <b id="pingLabel">🔁 번갈아 듣기</b>
+      <small>한 번 말하면 자동으로 상대/내 차례 교대</small>
+    </button>
+    <div class="actions">
+      <button class="act other" id="otherBtn">
+        <span class="wv"><i></i><i></i><i></i></span>
+        <span class="em">🗣️</span><b>상대방 말 듣기</b><small>외국어 → 한글</small>
+      </button>
+      <button class="act me" id="meBtn">
+        <span class="wv"><i></i><i></i><i></i></span>
+        <span class="em">🇰🇷</span><b>내가 말하기</b><small>한국어 → 외국어</small>
+      </button>
+    </div>
+    <div class="hint" id="hint">한 번 더 누르면 멈춥니다 · 같은 버튼으로 계속 대화</div>
+  </footer>
+</div>
+
+<!-- mirror -->
+<div id="mirror">
+  <section class="mhalf far">
+    <div class="mtag"><span id="mFarTag">🗣️ 상대방 화면 · 영어</span></div>
+    <div class="mtext" id="mFarText"><span class="mempty">상대방에게 보이는 화면</span></div>
+    <button class="mexit" id="mExit1" aria-label="마주보기 끄기">↩︎</button>
+  </section>
+  <section class="mhalf near">
+    <div class="mtag"><span id="mNearTag">🇰🇷 내 화면 · 한국어</span></div>
+    <div class="mtext" id="mNearText"><span class="mempty">내게 보이는 화면</span></div>
+    <div class="mactions">
+      <button id="mPingBtn" class="mping" type="button" aria-pressed="false">🔁 번갈아 듣기</button>
+      <button id="mOtherBtn">🗣️ 상대방 말 듣기</button>
+      <button id="mMeBtn">🇰🇷 내가 말하기</button>
+    </div>
+    <button class="mexit" id="mExit2" aria-label="마주보기 끄기">↩︎</button>
+  </section>
+</div>
+
+<!-- language sheet -->
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="langSheet" role="dialog" aria-label="상대방 언어">
+  <div class="grab"></div>
+  <h3>상대방이 쓰는 언어</h3>
+  <div class="langlist" id="langList"></div>
+</div>
+
+<!-- settings sheet -->
+<div class="sheet" id="setSheet" role="dialog" aria-label="설정">
+  <div class="grab"></div>
+  <h3>글자 크기</h3>
+  <div class="seg" id="sizeSeg">
+    <button data-size="small">작게</button>
+    <button data-size="normal">보통</button>
+    <button data-size="large">크게</button>
+  </div>
+  <h3>한글 자막 색</h3>
+  <div class="swatches" id="colorSeg">
+    <button class="sw on" data-color="yellow" style="color:#ffc53d">가</button>
+    <button class="sw" data-color="white" style="color:#f2f5fb">가</button>
+    <button class="sw" data-color="mint" style="color:#5fe1c0">가</button>
+  </div>
+  <h3>번역 엔진 (무료 · 키 없음)</h3>
+  <div class="engines" id="engineBox">확인 중…</div>
+  <h3>소리로 읽어주기 (음성 팩)</h3>
+  <div class="engines">
+    번역 글자는 <b>항상 화면에 바로</b> 뜸니다. 소리로 읽으려면 폰에 그 나라 <b>목소리</b>가 있어야 해요.<br>
+    설치: <b>설정 → 일반(또는 시스템) → 언어 및 입력 → 텍스트 음성 변환 → Google 음성 서비스 → 음성 데이터 설치</b><br>
+    설치 뒤 아래 버튼을 누르면 바로 읽어 드립니다. (기기마다 메뉴 이름이 조금 다를 수 있어요)
+  </div>
+  <button class="danger" id="voiceCheckBtn" style="margin-bottom:10px;background:#16202f;border-color:#2b3a58;color:#cfe0ff">🔊 목소리 다시 확인</button>
+  <button class="danger" id="clearBtn">대화 기록 지우기</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+"use strict";
+
+/* ─────────────────────────── 설정 ─────────────────────────── */
+var LANGS = [
+  {code:'en',  bcp:'en-US', sl:'en',    name:'영어',         flag:'🇺🇸'},
+  {code:'ja',  bcp:'ja-JP', sl:'ja',    name:'일본어',       flag:'🇯🇵'},
+  {code:'zh',  bcp:'zh-CN', sl:'zh-CN', name:'중국어',       flag:'🇨🇳'},
+  {code:'es',  bcp:'es-ES', sl:'es',    name:'스페인어',     flag:'🇪🇸'},
+  {code:'fr',  bcp:'fr-FR', sl:'fr',    name:'프랑스어',     flag:'🇫🇷'},
+  {code:'vi',  bcp:'vi-VN', sl:'vi',    name:'베트남어',     flag:'🇻🇳'},
+  {code:'th',  bcp:'th-TH', sl:'th',    name:'태국어',       flag:'🇹🇭'},
+  {code:'de',  bcp:'de-DE', sl:'de',    name:'독일어',       flag:'🇩🇪'},
+  {code:'id',  bcp:'id-ID', sl:'id',    name:'인도네시아어', flag:'🇮🇩'},
+  {code:'ru',  bcp:'ru-RU', sl:'ru',    name:'러시아어',     flag:'🇷🇺'},
+  {code:'it',  bcp:'it-IT', sl:'it',    name:'이탈리아어',   flag:'🇮🇹'},
+  {code:'pt',  bcp:'pt-BR', sl:'pt',    name:'포르투갈어',   flag:'🇧🇷'},
+  {code:'ar',  bcp:'ar-SA', sl:'ar',    name:'아랍어',       flag:'🇸🇦'},
+  {code:'hi',  bcp:'hi-IN', sl:'hi',    name:'힌디어',       flag:'🇮🇳'},
+  {code:'fil', bcp:'fil-PH',sl:'fil',   name:'필리핀어',     flag:'🇵🇭'},
+  {code:'ms',  bcp:'ms-MY', sl:'ms',    name:'말레이어',     flag:'🇲🇾'}
+];
+
+var LANG_NAME = {en:'영어', ja:'일본어', zh:'중국어', 'zh-CN':'중국어', es:'스페인어', fr:'프랑스어', vi:'베트남어',
+  th:'태국어', de:'독일어', id:'인도네시아어', ru:'러시아어', it:'이탈리아어', pt:'포르투갈어', ar:'아랍어',
+  hi:'힌디어', fil:'필리핀어', tl:'필리핀어', ms:'말레이어', ko:'한국어', ko_kr:'한국어'};
+var SIZE_PX = {small:18.5, normal:21.8, large:28.6};
+var SIZE_LABEL = {small:'가 작게', normal:'가 보통', large:'가 크게'};
+var COLORS = {yellow:'#ffc53d', white:'#f2f5fb', mint:'#5fe1c0'};
+
+var LS = 'lt.v1.';
+function lsGet(k, d){ try{ var v = localStorage.getItem(LS+k); return v===null ? d : JSON.parse(v); }catch(e){ return d; } }
+function lsSet(k, v){ try{ localStorage.setItem(LS+k, JSON.stringify(v)); }catch(e){} }
+
+var state = {
+  lang: lsGet('lang', 'en'),
+  cont: lsGet('cont', true),
+  autoSpeak: lsGet('autoSpeak', true),
+  autoDetect: lsGet('autoDetect', true),
+  ping: true,                        /* v8 — 처음 열 때부터 번갈아 듣기 활성화 */
+  size: lsGet('size', 'normal'),
+  color: lsGet('color', 'yellow')
+};
+if(!LANGS.some(function(l){ return l.code===state.lang; })) state.lang = 'en';
+
+var UA = navigator.userAgent || '';
+var isAndroid = /Android/i.test(UA);
+if(/[?&]android=1/.test(location.search)) isAndroid = true;   // 검증용
+function srCtor(){ return window.SpeechRecognition || window.webkitSpeechRecognition; }
+var SR = srCtor();
+var isTesting = /[?&]android=1/.test(location.search) || /[?&]mock=1/.test(location.search);
+
+function $(id){ return document.getElementById(id); }
+function curLang(){ for(var i=0;i<LANGS.length;i++) if(LANGS[i].code===state.lang) return LANGS[i]; return LANGS[0]; }
+
+/* ─────────────────────────── DOM ─────────────────────────── */
+var logEl = $('log'), liveEl = $('live'), liveSrc = $('liveSrc'), liveTr = $('liveTr');
+var colOther = $('colOther'), colMe = $('colMe');
+var statusEl = $('status'), statusText = $('statusText'), epInfo = $('epInfo');
+var otherBtn = $('otherBtn'), meBtn = $('meBtn');
+var pingBtn = $('pingBtn'), pingLabel = $('pingLabel'), mPingBtn = $('mPingBtn');
+var contBtn = $('contBtn'), speakBtn = $('speakBtn'), autoBtn = $('autoBtn'), mirrorBtn = $('mirrorBtn'), sizeBtn = $('sizeBtn');
+var toastEl = $('toast'), toastTimer = null;
+
+function toast(msg, ms){
+  toastEl.textContent = msg;
+  toastEl.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ toastEl.classList.remove('on'); }, ms || 2600);
+}
+
+function setStatus(kind, text){
+  statusEl.className = 'status' + (kind ? ' ' + kind : '');
+  statusText.textContent = text;
+}
+
+/* 대화가 추가될 때마다 맨 아래로 따라 내려간다 (위→아래 순서) */
+function scrollBottom(){
+  var go = function(){ try{ logEl.scrollTop = logEl.scrollHeight; }catch(e){} };
+  go();
+  if(window.requestAnimationFrame) requestAnimationFrame(go);
+  setTimeout(go, 70);
+}
+
+/* ─────────────────────────── 번역 ─────────────────────────── */
+var CACHE = new Map();               // 같은 문장 중복 요청 방지
+var MAX_CACHE = 400;
+var gtxCooldown = 0;                 // gtx 가 429/차단이면 잠시 건너뜀
+var lastEngine = '';
+var engineHealth = {gtx:null, dict:null, mm:null};
+
+function cacheSet(k, v){
+  if(CACHE.size >= MAX_CACHE){ var first = CACHE.keys().next().value; CACHE.delete(first); }
+  CACHE.set(k, v);
+}
+
+function decodeEntities(s){
+  return s.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, function(m, e){
+    if(e[0]==='#'){ var n = e[1]==='x'||e[1]==='X' ? parseInt(e.slice(2),16) : parseInt(e.slice(1),10);
+      return isNaN(n) ? m : String.fromCodePoint(n); }
+    var map = {amp:'&', lt:'<', gt:'>', quot:'"', apos:"'", nbsp:' '};
+    return map[e] || m;
+  });
+}
+
+function collectStrings(v, out){
+  if(typeof v === 'string'){ if(v.trim()) out.push(v); return out; }
+  if(Array.isArray(v)){ for(var i=0;i<v.length;i++) collectStrings(v[i], out); return out; }
+  return out;
+}
+
+function fetchJSON(url, ms){
+  var ctl = ('AbortController' in window) ? new AbortController() : null;
+  var timer = setTimeout(function(){ if(ctl) ctl.abort(); }, ms || 9000);
+  return fetch(url, ctl ? {signal:ctl.signal, mode:'cors'} : {mode:'cors'})
+    .then(function(r){
+      if(!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    })
+    .then(function(j){ clearTimeout(timer); return j; })
+    .catch(function(e){ clearTimeout(timer); throw e; });
+}
+
+/* 1순위: 구글 gtx (키 없음, CORS 허용). sl=auto 면 자동 감지 */
+function epGtx(text, from, to){
+  var u = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=' + encodeURIComponent(from) +
+          '&tl=' + encodeURIComponent(to) + '&dt=t&q=' + encodeURIComponent(text);
+  return fetchJSON(u, 8000).then(function(d){
+    var out = '', det = '';
+    if(d && Array.isArray(d[0])){ for(var i=0;i<d[0].length;i++){ if(Array.isArray(d[0][i]) && typeof d[0][i][0]==='string') out += d[0][i][0]; } }
+    if(d && typeof d[2] === 'string' && d[2] !== 'auto') det = d[2];
+    out = out.trim();
+    if(!out) throw new Error('빈 응답');
+    return {text: out, detected: det};
+  });
+}
+
+/* 1-b: 구글 확장용 엔드포인트 (CORS 전체 허용 · sl=auto 면 감지된 언어까지 돌려줌) */
+function epDict(text, from, to){
+  var u = 'https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=' + encodeURIComponent(from) +
+          '&tl=' + encodeURIComponent(to) + '&q=' + encodeURIComponent(text);
+  return fetchJSON(u, 8000).then(function(d){
+    var out = '', det = '';
+    if(Array.isArray(d)){
+      if(Array.isArray(d[0])){ out = String(d[0][0] || ''); det = String(d[0][1] || ''); }
+      else { out = d.filter(function(x){ return typeof x === 'string'; }).join(' '); }
+    } else if(typeof d === 'string'){ out = d; }
+    out = out.trim();
+    if(!out) throw new Error('빈 응답');
+    if(det === 'auto') det = '';
+    return {text: out, detected: det};
+  });
+}
+
+/* 2순위 폴백: MyMemory (하루 무료 한도 있음 · 자동 감지 지원) */
+function epMM(text, from, to){
+  var q = text.length > 480 ? text.slice(0, 480) : text;
+  var src = (from === 'auto') ? 'Autodetect' : from;
+  var u = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(q) +
+          '&langpair=' + encodeURIComponent(src + '|' + to);
+  return fetchJSON(u, 9000).then(function(d){
+    var t = d && d.responseData ? (d.responseData.translatedText || '') : '';
+    if(/MYMEMORY WARNING/i.test(t)) throw new Error('무료 한도 초과');
+    if(d && d.responseStatus && Number(d.responseStatus) >= 400) throw new Error('HTTP ' + d.responseStatus);
+    t = decodeEntities(String(t)).trim();
+    if(!t) throw new Error('빈 응답');
+    return {text: t, detected: ''};
+  });
+}
+
+var ENGINE_LABEL = {gtx:'Google(gtx)', dict:'Google(dict)', mm:'MyMemory'};
+
+function translate(text, from, to){
+  var key = from + '>' + to + '|' + text;
+  if(CACHE.has(key)) return Promise.resolve(CACHE.get(key));
+
+  var order = ['gtx','dict','mm'].filter(function(e){ return !(e==='gtx' && Date.now() < gtxCooldown); });
+  var i = 0;
+  function attempt(){
+    if(i >= order.length) return Promise.reject(new Error('번역 엔진 응답 없음'));
+    var id = order[i++];
+    var fn = id==='gtx' ? epGtx : id==='dict' ? epDict : epMM;
+    return fn(text, from, to).then(function(res){
+      engineHealth[id] = 'ok'; lastEngine = id;
+      epInfo.textContent = ENGINE_LABEL[id];
+      cacheSet(key, res);
+      return res;
+    }).catch(function(err){
+      engineHealth[id] = 'fail';
+      if(id === 'gtx' && /HTTP 4\d\d/.test(String(err && err.message))) gtxCooldown = Date.now() + 10*60*1000;
+      return attempt();
+    });
+  }
+  return attempt();
+}
+
+/* 상대방 말 → 한국어: 자동 감지 우선, 실패하면 지정 언어로 재시도 (반대도 동일) */
+function translateFromPeer(text){
+  var L = curLang();
+  var first  = state.autoDetect ? 'auto' : L.sl;
+  var second = state.autoDetect ? L.sl : 'auto';
+  return translate(text, first, 'ko').catch(function(){ return translate(text, second, 'ko'); });
+}
+
+/* ─────────────────────────── 대화 카드 ─────────────────────────── */
+var latest = {korean:'', foreign:'', who:''};
+var cardSeq = 0;
+
+function cardEl(mode){
+  var el = document.createElement('article');
+  el.className = 'card ' + (mode==='other' ? 'other' : 'me') + ' pending';
+  var L = curLang();
+  var who = mode==='other' ? ('🗣️ 상대방 · ' + L.name) : ('🇰🇷 나 · 한국어');
+  el.innerHTML =
+    '<div class="meta"><span class="who"></span>' +
+      '<button class="spk" type="button" aria-label="다시 읽어주기">🔊</button></div>' +
+    '<p class="tr">…</p><p class="src"></p>';
+  el.querySelector('.who').textContent = who;
+  return el;
+}
+
+function addCard(mode, spoken){
+  var el = cardEl(mode);
+  el.dataset.id = 'c' + (++cardSeq);
+  el.querySelector('.src').textContent = spoken;
+  el.querySelector('.tr').textContent = '';
+  /* v6 — 독립 2컬럼 스택: 상대방 말은 #colOther, 내 말은 #colMe 안에 위→아래로 차곡차곡 쌓인다 */
+  var col = (mode === 'other') ? colOther : colMe;
+  if(liveEl.parentNode === col) col.insertBefore(el, liveEl);   /* 임시 자막이 같은 컬럼에 있으면 맨 아래 유지 */
+  else col.appendChild(el);
+  scrollBottom();
+  var fin = function(translated, failed){
+    el.classList.remove('pending');
+    if(failed) el.classList.add('failed');
+    el.querySelector('.tr').textContent = translated;
+    var spk = el.querySelector('.spk');
+    spk.addEventListener('click', function(){
+      var L = curLang();
+      var t = failed ? spoken : translated;
+      var lang = failed ? (mode==='other' ? L.bcp : 'ko-KR') : (mode==='other' ? 'ko-KR' : L.bcp);
+      speak(t, lang, true);
+    });
+    scrollBottom();
+  };
+  return {el:el, fin:fin};
+}
+
+function updateLatest(mode, spoken, translated){
+  var L = curLang();
+  if(mode === 'other'){ latest = {korean:translated, foreign:spoken, who:'other'}; }
+  else { latest = {korean:spoken, foreign:translated, who:'me'}; }
+  renderMirror();
+}
+
+/* ─────────────────────────── 음성 읽기 ─────────────────────────── */
+var voices = [];
+function loadVoices(){ try{ voices = window.speechSynthesis ? speechSynthesis.getVoices() : []; }catch(e){ voices = []; } }
+if('speechSynthesis' in window){
+  loadVoices();
+  try{ speechSynthesis.addEventListener('voiceschanged', loadVoices); }catch(e){}
+}
+
+function pickVoice(bcp){
+  if(!voices.length) return null;
+  var pre = bcp.split('-')[0].toLowerCase();
+  var exact = voices.filter(function(v){ return (v.lang||'').toLowerCase().replace('_','-') === bcp.toLowerCase(); });
+  if(exact.length) return exact[0];
+  var loose = voices.filter(function(v){ return (v.lang||'').toLowerCase().indexOf(pre) === 0; });
+  return loose.length ? loose[0] : null;
+}
+
+/* ── 읽는 동안 마이크 잠시 멈춤 (speakingPause) ─────────────────────────
+   폰 스피커로 번역문을 읽는 사이 마이크가 그 소리를 다시 받아적으면
+   (특히 상대방 말 듣기에서 한국어를 읽을 때) 같은 말이 되돌아와 되풀이된다.
+   그래서 읽기 시작과 함께 인식을 끊고, 읽기가 끝나면(또는 안전 타임아웃)
+   연속 듣기일 때 자동으로 다시 듣는다. */
+var speakingPause = false, speakSeq = 0;
+
+function beginSpeechPause(){
+  clearTimeout(restartTimer);
+  if(!listening) return;
+  speakingPause = true;
+  holdRestart = true;
+  if(rec){ try{ rec.onend = null; rec.onerror = null; rec.abort(); }catch(e){} rec = null; }
+}
+
+function endSpeechPause(delay){
+  if(!speakingPause) return;
+  speakingPause = false;
+  holdRestart = false;
+  if(!listening) return;
+  if(pingPong && pingPending){
+    pingPending = false;
+    pingSwitchNow();                         /* v7: TTS 재생이 끝난 직후 반대쪽 차례로 자동 교대 */
+    return;
+  }
+  if(!pingPong && !state.cont){ stopListening(); return; }
+  scheduleRestart(delay || 300);
+  setStatus('on', mode === 'other' ? ('듣는 중 · ' + curLang().name + ' → 한국어') : '듣는 중 · 한국어 → ' + curLang().name);
+}
+
+function speak(text, bcp, manual){
+  if(!text) return false;
+  if(!state.autoSpeak && !manual) return false;
+  if(!('speechSynthesis' in window)){
+    showTtsNotice(LANG_NAME[bcp.split('-')[0]] || bcp);
+    return false;
+  }
+  var v = pickVoice(bcp);
+  if(!v && !voices.length && !voiceRetryTried){
+    voiceRetryTried = true;
+    setTimeout(function(){ loadVoices(); speak(text, bcp, manual); }, 700);
+    return false;
+  }
+  if(!v){
+    // 목소리(음성 팩)가 폰에 없어도 번역 글자는 이미 크게 떠 있다. 안내만 부드럽게.
+    showTtsNotice(LANG_NAME[bcp.split('-')[0]] || bcp);
+    return false;
+  }
+  if(noticeEl.classList.contains('on') && ttsNoticeFor === bcp) hideNotice();
+
+  var seq = ++speakSeq;
+  beginSpeechPause();                       // 읽는 동안 인식 정지
+  try{ speechSynthesis.cancel(); }catch(e){}
+
+  var done = false;
+  var finish = function(){
+    if(done || seq !== speakSeq) return;     // 이미 다른 읽기가 시작됨
+    done = true;
+    endSpeechPause(300);                     // 연속 듣기면 자동 재개
+  };
+
+  var u;
+  try{
+    u = new SpeechSynthesisUtterance(text);
+    u.lang = bcp;
+    u.rate = 0.98;
+    u.pitch = 1;
+    try{ u.voice = v; }catch(e){}            // 목소리 객체를 거부하는 브라우저는 lang 으로 읽는다
+  }catch(e){
+    finish();
+    return false;                            // 읽기 실패가 번역 카드를 망치지 않게
+  }
+
+  u.onend = finish;
+  u.onerror = finish;
+  try{ speechSynthesis.speak(u); }
+  catch(e){ finish(); }
+  // 일부 안드로이드에서 onend 가 오지 않는 경우 대비 (안전 타임아웃)
+  setTimeout(function(){
+    if(seq !== speakSeq || done) return;
+    try{ if(!speechSynthesis.speaking) finish(); }catch(e){ finish(); }
+  }, Math.min(15000, 900 + text.length * 260));
+  setTimeout(function(){
+    if(seq !== speakSeq || done) return;
+    finish();                                // 그래도 안 끝나면 강제 재개 (하울링보다 재개 우선)
+  }, Math.min(20000, 1600 + text.length * 340));
+  return true;
+}
+
+/* ── 음성 팩 안내 ── */
+var noticeEl = $('notice'), noticeTextEl = $('noticeText');
+var ttsNoticeFor = '', voiceRetryTried = false;
+
+function showTtsNotice(label){
+  ttsNoticeFor = label;
+  noticeTextEl.innerHTML = '이 폰에 <b>' + label + '</b> 목소리가 없어 <b>글자로만</b> 보여 드려요. ' +
+    '폰 설정 → 언어 및 입력 → 텍스트 음성 변환에서 무료로 설치할 수 있어요.';
+  noticeEl.classList.add('on');
+}
+function hideNotice(){ noticeEl.classList.remove('on'); ttsNoticeFor = ''; }
+$('noticeClose').addEventListener('click', hideNotice);
+$('noticeRetry').addEventListener('click', function(){
+  loadVoices();
+  var L = curLang();
+  if(pickVoice(L.bcp)){ hideNotice(); voiceRetryTried = false; toast('목소리를 찾았어요 — 이제 소리로도 읽어 드립니다'); }
+  else toast('아직 ' + L.name + ' 목소리가 없어요. 폰 설정에서 설치한 뒤 다시 눌러 주세요', 3600);
+});
+
+/* ─────────────────────────── 음성 인식 ─────────────────────────── */
+var rec = null, listening = false, mode = 'other';
+var holdRestart = false, restartTimer = null, lastStartAt = 0, rapidEnds = 0;
+var lastFinal = {text:'', at:0};
+var interimTimer = null, interimLast = '', interimReqAt = 0;
+/* v7 — 번갈아 듣기(핑퐁): 한 번 말하면 번역·읽기가 끝난 직후 반대쪽으로 자동 교대
+   v8 — 처음 열 때부터 pingPong ON · 첫 차례 other. 제스처 전 자동 시작이 막히면
+        armed(한 번 탭하면 시작 대기) 상태로 표시를 유지한다. */
+var pingPong = false, pingPending = false, pingFromMode = '', pingSwitchTimer = null;
+var armed = false, autoTry = false, autoTryTimer = null;
+
+function updatePingUI(){
+  pingBtn.classList.toggle('on', pingPong);
+  pingBtn.setAttribute('aria-pressed', String(pingPong));
+  pingLabel.textContent = pingPong ? '■ 번갈아 듣기 중' : '🔁 번갈아 듣기';
+  if(mPingBtn){
+    mPingBtn.classList.toggle('active', pingPong);
+    mPingBtn.setAttribute('aria-pressed', String(pingPong));
+    mPingBtn.textContent = pingPong ? '■ 번갈아 듣기 중' : '🔁 번갈아 듣기';
+  }
+}
+function pingNextMode(){ return mode === 'me' ? 'other' : 'me'; }
+function pingSwitchNow(){
+  if(!pingPong || !listening) return;
+  if(pingFromMode && mode !== pingFromMode) return;   /* 사용자가 이미 수동으로 바꾼 경우 덮어쓰지 않음 */
+  pingFromMode = '';
+  pingPending = false;
+  clearTimeout(pingSwitchTimer);
+  startListening(pingNextMode(), false);             /* mode 전환 + SpeechRecognition 재시작 */
+}
+function togglePingPong(){
+  if(pingPong){                                       /* 한 번 더 누르면 정지 (듣는 중·탭 대기 모두 정리) */
+    pingPong = false; pingPending = false; pingFromMode = '';
+    clearTimeout(pingSwitchTimer);
+    updatePingUI();
+    stopListening();
+    return;
+  }
+  pingPong = true; pingPending = false; pingFromMode = '';
+  clearTimeout(pingSwitchTimer);
+  updatePingUI();
+  if(!listening) startListening('other', true);       /* v8: 기본 시작 차례 🗣️ 상대방 말 듣기(other) */
+  else updateActionState();                           /* 듣는 중이면 현재 모드 그대로 이어서 */
+  toast('🔁 번갈아 듣기 시작 — ' + (mode === 'other' ? '🗣️ 상대방 말부터' : '🇰🇷 내 말부터') + ' 듣고, 말이 끝나면 자동으로 차례가 바뀝니다', 2800);
+}
+
+/* v8 — 자동 시작이 브라우저 제스처 정책(mic 권한·not-allowed)으로 막혔을 때
+   에러로 멈추지 않고, 번갈아 듣기 + 🗣️ 상대방 차례 표시를 유지한 채
+   화면을 한 번 누르면 other부터 듣기를 시작한다. */
+function armWaiting(){
+  clearTimeout(autoTryTimer);
+  autoTry = false;
+  clearTimeout(restartTimer);
+  clearTimeout(pingSwitchTimer);
+  if(rec){ try{ rec.onend = null; rec.onerror = null; rec.abort(); }catch(e){} rec = null; }
+  listening = false;
+  holdRestart = false;
+  speakingPause = false;
+  armed = true;
+  mode = 'other';
+  pingPending = false;
+  pingFromMode = '';
+  updatePingUI();
+  updateActionState();
+  showLive(true);
+  liveSrc.textContent = '';
+  liveTr.textContent = '👆 화면을 한 번 누르면 듣기 시작…';
+  liveTr.classList.add('wait');
+  setStatus('busy', '👆 화면을 누르면 상대방 말 듣기 시작');
+}
+function armedStart(){
+  if(!armed) return false;
+  armed = false;
+  startListening('other', true);
+  return true;
+}
+function onArmedGesture(e){
+  if(!armed) return;
+  var t = e && e.target;
+  /* 자기 클릭 동작이 따로 있는 버튼은 그 버튼의 클릭 처리에서 시작/전환한다 */
+  if(t && t.closest && (t.closest('#pingBtn') || t.closest('#mPingBtn') || t.closest('#otherBtn') ||
+     t.closest('#mOtherBtn') || t.closest('#meBtn') || t.closest('#mMeBtn'))) return;
+  armedStart();
+}
+document.addEventListener('pointerdown', onArmedGesture, true);
+document.addEventListener('click', onArmedGesture, true);
+
+function recognizerLang(){ return mode === 'other' ? curLang().bcp : 'ko-KR'; }
+
+function newRec(){
+  var Ctor = srCtor();
+  if(!Ctor) throw new Error('no SpeechRecognition');
+  var r = new Ctor();
+  r.lang = recognizerLang();
+  r.continuous = isAndroid ? false : true;   // 안드로이드 크롬은 false + 자동 재시작이 안정적
+  r.interimResults = true;
+  r.maxAlternatives = 1;
+  r.onstart = function(){
+    if(!listening) return;
+    autoTry = false;
+    clearTimeout(autoTryTimer);
+    armed = false;
+    updateActionState();
+    setStatus('on', mode==='other' ? ('듣는 중 · ' + curLang().name + ' → 한국어') : '듣는 중 · 한국어 → ' + curLang().name);
+  };
+  r.onresult = onResult;
+  r.onerror = onError;
+  r.onend = onEnd;
+  return r;
+}
+
+function startListening(nextMode, fromGesture, isBootAuto){
+  if(!srCtor()){
+    toast('이 브라우저는 음성인식을 지원하지 않아요. 크롬(안드로이드)에서 열어 주세요.', 4200);
+    setStatus('err', '음성인식 미지원 브라우저');
+    return;
+  }
+  clearTimeout(autoTryTimer);
+  armed = false;
+  if(nextMode) mode = nextMode;
+  listening = true;
+  holdRestart = false;
+  speakingPause = false;
+  speakSeq++;                                // 진행 중이던 읽기 콜백 무효화
+  pingPending = false;
+  pingFromMode = '';
+  clearTimeout(pingSwitchTimer);
+  try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
+  clearTimeout(restartTimer);
+  updateActionState();
+  showLive(true);
+  liveTr.classList.remove('wait');
+  setStatus('on', '듣는 중…');
+
+  if(rec){ try{ rec.onend = null; rec.onerror = null; rec.abort(); }catch(e){} rec = null; }
+  rec = newRec();
+  autoTry = !!isBootAuto;                    // v8: boot 자동 시작 시도일 때만 true
+  try{
+    rec.start();
+    lastStartAt = Date.now();
+  }catch(e){
+    if(autoTry){ armWaiting(); return; }     // 제스처 전 자동 시작 차단 → 한 번 탭 대기
+    // 이미 시작된 인스턴스 등 — 잠깐 뒤 다시
+    scheduleRestart(320);
+  }
+  if(autoTry){
+    /* 시작 신호도 오류도 없이 멈춰 있으면(일부 안드로이드 크롬) 탭 대기로 전환 */
+    autoTryTimer = setTimeout(function(){
+      if(autoTry && listening && !armed) armWaiting();
+    }, 2600);
+  }
+}
+
+function scheduleRestart(delay){
+  clearTimeout(restartTimer);
+  restartTimer = setTimeout(function(){ if(listening && !holdRestart) restartNow(); }, delay);
+}
+
+function restartNow(){
+  if(!srCtor() || !listening) return;
+  try{ if(rec){ rec.onend = null; rec.onerror = null; rec.abort(); } }catch(e){}
+  rec = newRec();
+  try{ rec.start(); lastStartAt = Date.now(); }
+  catch(e){ scheduleRestart(420); }
+}
+
+function stopListening(silent){
+  listening = false;
+  armed = false;
+  autoTry = false;
+  clearTimeout(autoTryTimer);
+  holdRestart = false;
+  speakingPause = false;
+  speakSeq++;
+  pingPong = false; pingPending = false; pingFromMode = '';
+  clearTimeout(pingSwitchTimer);
+  clearTimeout(restartTimer);
+  if(rec){ try{ rec.onend = null; rec.onerror = null; rec.abort(); }catch(e){} rec = null; }
+  try{ if(speechSynthesis) speechSynthesis.cancel(); }catch(e){}
+  showLive(false);
+  updateActionState();
+  updatePingUI();
+  if(!silent) setStatus('', '멈춤 · 버튼을 눌러 다시 시작');
+}
+
+function onEnd(){
+  if(!listening || holdRestart) return;
+  if(autoTry){ armWaiting(); return; }       // v8: 시작(onstart) 없이 끝남 → 제스처 대기로
+  var quick = (Date.now() - lastStartAt) < 1100;
+  rapidEnds = quick ? Math.min(rapidEnds + 1, 8) : 0;
+  scheduleRestart(isAndroid ? (110 + rapidEnds * 90) : (180 + rapidEnds * 90));
+}
+
+function onError(e){
+  var err = e && e.error || '';
+  if(err === 'aborted') return;
+  if(err === 'no-speech'){
+    if(listening) scheduleRestart(isAndroid ? 160 : 260);
+    return;
+  }
+  if(autoTry){ armWaiting(); return; }       // v8: 제스처 전 자동 시작 차단 → 에러 배너 대신 탭 대기
+  if(err === 'not-allowed' || err === 'service-not-allowed'){
+    stopListening(true);
+    setStatus('err', '마이크 권한이 필요해요');
+    toast('주소창 옆 자물쇠 → 마이크 “허용”으로 바꿔 주세요.', 5000);
+    return;
+  }
+  if(err === 'audio-capture'){
+    setStatus('err', '마이크를 찾을 수 없어요');
+    if(listening) scheduleRestart(1200);
+    return;
+  }
+  if(err === 'network'){
+    setStatus('busy', '인터넷이 불안정해요 · 다시 연결 중');
+    if(listening) scheduleRestart(1500);
+    return;
+  }
+  if(listening) scheduleRestart(700);
+}
+
+function onResult(e){
+  if(!e || !e.results) return;
+  if(speakingPause) return;   // 지금 흘러나오는 내 폰 소리를 받아적은 것 → 버림
+  var interim = '', final = '';
+  for(var i = e.resultIndex; i < e.results.length; i++){
+    var r = e.results[i];
+    var t = r[0] && r[0].transcript ? r[0].transcript : '';
+    if(r.isFinal) final += t; else interim += t;
+  }
+  if(interim.trim()) showInterim(interim.trim());
+  if(final.trim()) handleFinal(final.trim());
+}
+
+var lastShown = '';
+function showInterim(text){
+  if(text === lastShown) return;
+  lastShown = text;
+  showLive(true);
+  liveSrc.textContent = text;
+  if(mode === 'other') liveTr.classList.add('wait');
+  scrollBottom();
+
+  // 임시 문장 번역은 0.8초에 한 번만 (요청 폭주 방지)
+  var now = Date.now();
+  if(text.length >= 3 && now - interimReqAt > 800){
+    interimReqAt = now;
+    clearTimeout(interimTimer);
+    var snapshot = text;
+    interimTimer = setTimeout(function(){
+      if(snapshot !== lastShown) return;
+      var L = curLang();
+      var pr = (mode === 'other') ? translateFromPeer(snapshot) : translate(snapshot, 'ko', L.sl);
+      pr.then(function(res){
+        if(snapshot !== lastShown || !listening) return;
+        liveTr.classList.remove('wait');
+        liveTr.textContent = res.text;
+      }).catch(function(){});
+    }, 60);
+  }
+}
+
+function handleFinal(text){
+  var now = Date.now();
+  if(text === lastFinal.text && now - lastFinal.at < 1800) return;   // 중복 확정 방지
+  lastFinal = {text:text, at:now};
+
+  clearTimeout(interimTimer);
+  lastShown = '';
+  liveSrc.textContent = '';
+  liveTr.textContent = '번역 중…';
+  liveTr.classList.add('wait');
+
+  var myMode = mode;
+  var L = curLang();
+
+  var c = addCard(myMode, text);
+  setStatus('busy', myMode==='other' && state.autoDetect ? '언어 감지 + 번역 중…' : '번역 중…');
+
+  var job = (myMode === 'other') ? translateFromPeer(text) : translate(text, 'ko', L.sl);
+
+  job.then(function(res){
+    c.fin(res.text, false);
+    updateLatest(myMode, text, res.text);
+    if(myMode === 'other' && res.detected) offerLangSwitch(c.el, res.detected);
+    liveTr.classList.remove('wait');
+    liveTr.textContent = '';
+    // v2: 양쪽 모두 자동 읽기 — 내 말은 상대 언어로, 상대 말은 한국어로
+    var saying = false;
+    try{
+      if(myMode === 'me') saying = speak(res.text, L.bcp, false);
+      else if(state.autoSpeak) saying = speak(res.text, 'ko-KR', false);
+    }catch(e){ saying = false; }             // 읽기 문제로 번역 결과를 잃지 않는다
+    if(saying) setStatus('busy', myMode==='other' ? '🔊 한국어로 읽는 중…' : '🔊 ' + L.name + '로 읽는 중…');
+    else if(listening) setStatus('on', myMode==='other' ? '듣는 중 · ' + L.name + ' → 한국어' : '듣는 중 · 한국어 → ' + L.name);
+    /* v7 — 번갈아 듣기: 읽기 ON이면 TTS가 끝난 직후(endSpeechPause), OFF면 번역 완료 후 300ms 뒤 교대 */
+    if(pingPong && listening && mode === myMode){
+      pingFromMode = myMode;
+      if(saying){
+        pingPending = true;
+      } else {
+        clearTimeout(pingSwitchTimer);
+        pingSwitchTimer = setTimeout(function(){
+          if(!pingPong || !listening || speakingPause) return;
+          if(mode !== pingFromMode) return;
+          pingSwitchNow();
+        }, 300);
+      }
+    }
+  }).catch(function(err){
+    c.fin('번역 실패 — 잠시 후 다시 시도해 주세요', true);
+    setStatus('err', '번역 실패: ' + (err && err.message ? err.message : '알 수 없음'));
+    if(listening) scheduleRestart(400);
+  }).then(function(){
+    // 읽는 중이면 읽기가 끝난 뒤(endSpeechPause)에 멈춘다 (번갈아 듣기 중에는 자동 교대)
+    if(!pingPong && !state.cont && listening && !speakingPause) stopListening();
+  });
+}
+
+/* 자동 감지된 언어가 고른 언어와 다르면 한 번에 바꿀 수 있게 제안 */
+function offerLangSwitch(el, detected){
+  var code = String(detected).toLowerCase();
+  if(code.indexOf('zh') === 0) code = 'zh';
+  if(code.indexOf('fil') === 0 || code === 'tl') code = 'fil';
+  if(code.indexOf('pt') === 0) code = 'pt';
+  var target = null;
+  for(var i=0;i<LANGS.length;i++){
+    if(LANGS[i].code === code || LANGS[i].sl.toLowerCase() === code) target = LANGS[i];
+  }
+  if(!target || target.code === state.lang) return;
+  var meta = el.querySelector('.meta');
+  if(!meta || meta.querySelector('.fixlang')) return;
+  var b = document.createElement('button');
+  b.className = 'fixlang';
+  b.type = 'button';
+  b.textContent = '🔄 ' + target.name + '로 바꾸기';
+  b.addEventListener('click', function(){
+    state.lang = target.code; lsSet('lang', target.code);
+    $('langFlag').textContent = target.flag;
+    $('langName').textContent = target.name;
+    b.remove();
+    toast(target.name + '로 바꿨어요 — 이제 이 언어로 듣습니다');
+    if(listening && mode === 'other') restartNow();
+  });
+  meta.insertBefore(b, meta.querySelector('.spk'));
+}
+
+/* ─────────────────────────── UI 상태 ─────────────────────────── */
+function updateActionState(){
+  var liveOrArmed = listening || armed;      // v8: 자동 시작 차단 대기(armed) 중에도 차례 표시 유지
+  if(mode === 'other'){
+    otherBtn.classList.toggle('active', liveOrArmed);
+    meBtn.classList.remove('active');
+  } else {
+    meBtn.classList.toggle('active', liveOrArmed);
+    otherBtn.classList.remove('active');
+  }
+  otherBtn.classList.toggle('waiting', armed && mode === 'other');
+  meBtn.classList.toggle('waiting', armed && mode === 'me');
+  otherBtn.classList.toggle('pingturn', liveOrArmed && pingPong && mode === 'other');
+  meBtn.classList.toggle('pingturn', liveOrArmed && pingPong && mode === 'me');
+  var mo = $('mOtherBtn'), mm = $('mMeBtn');
+  if(mo){ mo.classList.toggle('active', liveOrArmed && mode==='other'); mo.classList.toggle('waiting', armed && mode==='other'); mo.classList.toggle('pingturn', liveOrArmed && pingPong && mode==='other'); }
+  if(mm){ mm.classList.toggle('active', liveOrArmed && mode==='me'); mm.classList.toggle('waiting', armed && mode==='me'); mm.classList.toggle('pingturn', liveOrArmed && pingPong && mode==='me'); }
+}
+
+function showLive(on){
+  var wasOn = liveEl.classList.contains('on');
+  liveEl.classList.toggle('on', !!on);
+  if(on){
+    /* v6 — 임시 자막은 상대방 듣기 중엔 #colOther 맨 아래, 내가 말하기 중엔 #colMe 맨 아래에 붙는다 */
+    var col = (mode === 'other') ? colOther : colMe;
+    liveEl.classList.toggle('other', mode === 'other');
+    liveEl.classList.toggle('me', mode === 'me');
+    if(liveEl.parentNode !== col || col.lastElementChild !== liveEl) col.appendChild(liveEl);
+    if(!wasOn) scrollBottom();
+  }
+  if(!on){ liveSrc.textContent = ''; liveTr.textContent = ''; liveTr.classList.remove('wait'); lastShown=''; }
+  else if(!liveSrc.textContent) liveTr.textContent = '듣는 중…';
+}
+
+function toggleMode(m){
+  if(listening && mode === m){ stopListening(); return; }
+  startListening(m, true);
+}
+
+otherBtn.addEventListener('click', function(){ if(armed){ armedStart(); return; } toggleMode('other'); });
+meBtn.addEventListener('click', function(){ if(armed){ startListening('me', true); return; } toggleMode('me'); });
+pingBtn.addEventListener('click', togglePingPong);
+if(mPingBtn) mPingBtn.addEventListener('click', togglePingPong);
+$('mOtherBtn').addEventListener('click', function(){ if(mode==='other' && listening) stopListening(); else { toggleMode('other'); if(!mirrorOn) setMirror(true); } });
+$('mMeBtn').addEventListener('click', function(){ if(mode==='me' && listening) stopListening(); else { toggleMode('me'); if(!mirrorOn) setMirror(true); } });
+
+contBtn.addEventListener('click', function(){
+  state.cont = !state.cont; lsSet('cont', state.cont);
+  contBtn.classList.toggle('on', state.cont);
+  contBtn.setAttribute('aria-pressed', String(state.cont));
+  toast(state.cont ? '연속 듣기 켜짐 — 말이 끝나면 자동으로 다시 듣습니다' : '연속 듣기 꺼짐 — 한마디씩 듣습니다');
+});
+
+speakBtn.addEventListener('click', function(){
+  state.autoSpeak = !state.autoSpeak; lsSet('autoSpeak', state.autoSpeak);
+  speakBtn.classList.toggle('on', state.autoSpeak);
+  speakBtn.setAttribute('aria-pressed', String(state.autoSpeak));
+  if(!state.autoSpeak){ try{ speechSynthesis.cancel(); }catch(e){} if(speakingPause) endSpeechPause(300); }
+  toast(state.autoSpeak ? '자동 읽기 켜짐 — 내 말은 상대 언어로, 상대 말은 한국어로 읽어 드립니다' : '자동 읽기 꺼짐 — 글자로만 보여 드립니다', 3200);
+});
+
+autoBtn.addEventListener('click', function(){
+  state.autoDetect = !state.autoDetect; lsSet('autoDetect', state.autoDetect);
+  autoBtn.classList.toggle('on', state.autoDetect);
+  autoBtn.setAttribute('aria-pressed', String(state.autoDetect));
+  toast(state.autoDetect
+    ? '언어 자동 감지 켜짐 — 어떤 언어로 말해도 바로 한국어로 번역합니다'
+    : '고른 언어(' + curLang().name + ')로만 번역합니다', 3200);
+});
+
+function applySize(){
+  document.documentElement.style.setProperty('--kr-size', SIZE_PX[state.size] + 'px');
+  sizeBtn.textContent = SIZE_LABEL[state.size];
+  var seg = $('sizeSeg');
+  [].forEach.call(seg.children, function(b){ b.classList.toggle('on', b.dataset.size === state.size); });
+}
+function applyColor(){
+  var c = COLORS[state.color] || COLORS.yellow;
+  document.documentElement.style.setProperty('--kr', c);
+  document.body.classList.toggle('kwhite', state.color === 'white');
+  var seg = $('colorSeg');
+  [].forEach.call(seg.children, function(b){ b.classList.toggle('on', b.dataset.color === state.color); });
+  renderMirror();
+}
+
+/* ─────────────────────────── 마주보기 ─────────────────────────── */
+var mirrorOn = false;
+function setMirror(on){
+  mirrorOn = !!on;
+  $('mirror').classList.toggle('on', mirrorOn);
+  mirrorBtn.classList.toggle('on', mirrorOn);
+  mirrorBtn.setAttribute('aria-pressed', String(mirrorOn));
+  document.body.style.overflow = mirrorOn ? 'hidden' : '';
+  renderMirror();
+}
+mirrorBtn.addEventListener('click', function(){ setMirror(!mirrorOn); });
+$('mExit1').addEventListener('click', function(){ setMirror(false); });
+$('mExit2').addEventListener('click', function(){ setMirror(false); });
+
+function fitText(el, max, min){
+  el.style.fontSize = max + 'px';
+  var guard = 0;
+  while(guard++ < 14 && el.scrollHeight > el.clientHeight + 1 && parseFloat(el.style.fontSize) > min){
+    el.style.fontSize = (parseFloat(el.style.fontSize) - 2) + 'px';
+  }
+}
+
+function renderMirror(){
+  if(!mirrorOn) return;
+  var L = curLang();
+  var far = $('mFarText'), near = $('mNearText');
+  var big = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kr-size')) || 26;
+  if(!latest.foreign && !latest.korean){
+    far.innerHTML = '<span class="mempty">상대방에게 보이는 화면</span>';
+    near.innerHTML = '<span class="mempty">내게 보이는 화면</span>';
+    $('mFarTag').textContent = '🗣️ 상대방 화면 · ' + L.name;
+    $('mNearTag').textContent = '🇰🇷 내 화면 · 한국어';
+    return;
+  }
+  far.textContent = latest.foreign;
+  near.textContent = latest.korean;
+  $('mFarTag').textContent = '🗣️ ' + L.name + ' 화면';
+  $('mNearTag').textContent = '🇰🇷 내 화면 · 한국어';
+  fitText(far, Math.max(36, big + 9.6), 18);
+  fitText(near, Math.max(36, big + 9.6), 18);
+}
+window.addEventListener('resize', function(){ renderMirror(); });
+
+/* ─────────────────────────── 시트들 ─────────────────────────── */
+var scrim = $('scrim'), langSheet = $('langSheet'), setSheet = $('setSheet');
+function openSheet(which){
+  closeSheets();
+  scrim.classList.add('on');
+  (which === 'lang' ? langSheet : setSheet).classList.add('on');
+  if(which === 'set') renderEngines();
+}
+function closeSheets(){
+  scrim.classList.remove('on');
+  langSheet.classList.remove('on');
+  setSheet.classList.remove('on');
+}
+scrim.addEventListener('click', closeSheets);
+$('langBtn').addEventListener('click', function(){ buildLangList(); openSheet('lang'); });
+$('setBtn').addEventListener('click', function(){ openSheet('set'); });
+
+function buildLangList(){
+  var box = $('langList');
+  box.innerHTML = '';
+  LANGS.forEach(function(L){
+    var b = document.createElement('button');
+    b.className = 'langopt' + (L.code === state.lang ? ' sel' : '');
+    b.type = 'button';
+    b.innerHTML = '<span class="fl"></span><span class="nm"></span><span class="chk">✓</span>';
+    b.querySelector('.fl').textContent = L.flag;
+    b.querySelector('.nm').textContent = L.name;
+    b.addEventListener('click', function(){
+      state.lang = L.code; lsSet('lang', L.code);
+      $('langFlag').textContent = L.flag;
+      $('langName').textContent = L.name;
+      closeSheets();
+      latest = {korean:'', foreign:'', who:''};
+      renderMirror();
+      if(listening){ var keep = mode; mode = keep; restartNow(); }
+      toast(L.name + '로 설정했어요 — 버튼을 눌러 대화하세요', 2800);
+    });
+    box.appendChild(b);
+  });
+}
+
+function renderEngines(){
+  var box = $('engineBox');
+  function line(name, key, url){
+    var h = engineHealth[key];
+    var s = h === 'ok' ? '<span class="ok">정상</span>' : h === 'fail' ? '<span class="fail">응답 없음</span>' : '대기';
+    return '<div>' + name + ' — ' + s + '<br><code>' + url + '</code></div>';
+  }
+  box.innerHTML =
+    line('1순위 Google gtx', 'gtx', 'translate.googleapis.com/translate_a/single') + '<br>' +
+    line('대체 Google', 'dict', 'clients5.google.com/translate_a/t') + '<br>' +
+    line('2순위 MyMemory', 'mm', 'api.mymemory.translated.net/get') +
+    '<div style="margin-top:8px;color:#7f8ba1">키·가입·결제 없이 쓰는 무료 경로만 사용합니다. 언어 자동 감지(<b style="color:#9fb2d8">sl=auto</b>)는 gtx·대체 Google·MyMemory 모두 지원합니다.</div>';
+}
+
+$('sizeSeg').addEventListener('click', function(e){
+  var b = e.target.closest('button[data-size]');
+  if(!b) return;
+  state.size = b.dataset.size; lsSet('size', state.size); applySize(); renderMirror();
+});
+$('colorSeg').addEventListener('click', function(e){
+  var b = e.target.closest('button[data-color]');
+  if(!b) return;
+  state.color = b.dataset.color; lsSet('color', state.color); applyColor();
+});
+sizeBtn.addEventListener('click', function(){
+  var order = ['small','normal','large'];
+  state.size = order[(order.indexOf(state.size) + 1) % 3];
+  lsSet('size', state.size); applySize(); renderMirror();
+});
+$('clearBtn').addEventListener('click', function(){
+  [].slice.call(logEl.querySelectorAll('.card')).forEach(function(c){ c.remove(); });
+  latest = {korean:'', foreign:'', who:''};
+  renderMirror();
+  CACHE.clear();
+  closeSheets();
+  toast('대화 기록을 지웠어요');
+});
+
+var voiceCheck = function(){
+  loadVoices();
+  var L = curLang();
+  if(pickVoice(L.bcp)){ hideNotice(); voiceRetryTried = false; toast('목소리를 찾았어요 — 이제 소리로도 읽어 드립니다'); }
+  else toast('아직 ' + L.name + ' 목소리가 없어요. 폰 설정에서 설치한 뒤 다시 눌러 주세요', 3600);
+};
+$('voiceCheckBtn').addEventListener('click', voiceCheck);
+
+/* ─────────────────────────── v4 — 저장돼 있던 AI 모델 캐시 정리 ───────────────────────────
+   v3의 🤖 자동 통역(온디바이스 Whisper)이 받아 둔 약 76MB짜리 모델 캐시를
+   앱을 열 때 자동으로 지운다. (transformers-cache · ort-* · whisper 관련)
+   앱 셸 캐시(live-translator-v4-…)와 다른 앱 캐시는 건드리지 않는다. */
+function isAiModelCacheName(k){
+  return /^transformers-cache/i.test(k) || /^ort-/i.test(k) || /whisper/i.test(k);
+}
+function cleanupAiModelCaches(){
+  try{
+    if(typeof caches === 'undefined' || !caches.keys) return;
+    caches.keys().then(function(keys){
+      var targets = keys.filter(isAiModelCacheName);
+      if(!targets.length) return;
+      return Promise.all(targets.map(function(k){ return caches.delete(k); })).then(function(results){
+        var any = results.some(function(r){ return r; });
+        if(any) toast('저장돼 있던 AI 모델(약 76MB) 캐시를 정리했어요', 4200);
+      });
+    }).catch(function(){});
+  }catch(e){}
+}
+
+/* ─────────────────────────── 시작 ─────────────────────────── */
+function boot(){
+  cleanupAiModelCaches();
+  var L = curLang();
+  $('langFlag').textContent = L.flag;
+  $('langName').textContent = L.name;
+  contBtn.classList.toggle('on', state.cont);
+  contBtn.setAttribute('aria-pressed', String(state.cont));
+  speakBtn.classList.toggle('on', state.autoSpeak);
+  speakBtn.setAttribute('aria-pressed', String(state.autoSpeak));
+  autoBtn.classList.toggle('on', state.autoDetect);
+  autoBtn.setAttribute('aria-pressed', String(state.autoDetect));
+  applySize();
+  applyColor();
+
+  /* v8 — 처음 열 때부터 번갈아 듣기 ON · 첫 차례는 🗣️ 상대방 말 듣기(other)부터 자동 시작 */
+  pingPong = !!state.ping;
+  mode = 'other';
+  updatePingUI();
+  updateActionState();
+
+  if(!srCtor()){
+    setStatus('', '음성인식 미지원 · 크롬에서 열어 주세요');
+  } else if(pingPong){
+    startListening('other', false, true);     /* 제스처 없이 자동 시작 시도 — 막히면 한 번 탭 대기(armed) */
+  }
+
+  // 번역 엔진 예열 (조용히 연결 확인)
+  translate('hello', 'en', 'ko').then(function(){
+    if(!listening && !armed) setStatus('', '준비됨 · 버튼을 눌러 시작');
+  }).catch(function(){
+    if(!armed) setStatus('err', '번역 서버 연결 실패');
+  });
+
+  if('serviceWorker' in navigator && location.protocol === 'https:'){
+    navigator.serviceWorker.register('sw.js').catch(function(){});
+  }
+}
+
+document.addEventListener('visibilitychange', function(){
+  if(document.hidden && listening){ stopListening(true); setStatus('', '화면이 꺼져 멈췄어요 · 다시 눌러 주세요'); }
+});
+window.addEventListener('pagehide', function(){ if(listening) stopListening(true); });
+
+/* 테스트에서 쓰는 최소 노출 (프로덕션 동작에는 영향 없음) */
+var ERRORS = [];
+window.addEventListener('error', function(e){ ERRORS.push(String((e && e.message) || e)); });
+window.addEventListener('unhandledrejection', function(e){ ERRORS.push('rejection: ' + ((e.reason && e.reason.message) || e.reason)); });
+
+window.__lt = {
+  get listening(){ return listening; },
+  get mode(){ return mode; },
+  get speakingPause(){ return speakingPause; },
+  get pingPong(){ return pingPong; },
+  get pingPending(){ return pingPending; },
+  get armed(){ return armed; },
+  get autoTry(){ return autoTry; },
+  get statusKind(){ return statusEl.className; },
+  get recLang(){ return rec ? rec.lang : ''; },
+  get recActive(){ return !!rec; },
+  latest: function(){ return latest; },
+  health: function(){ return engineHealth; },
+  errors: function(){ return ERRORS; },
+  voiceCount: function(){ return voices.length; },
+  setMirror: setMirror,
+  speak: speak,
+  translate: translate
+};
+
+boot();
+})();
+</script>
+</body>
+</html>

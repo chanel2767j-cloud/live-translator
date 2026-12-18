@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="실시간 대화 통역">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="78%">
+      <stop offset="0%" stop-color="#141e34"/>
+      <stop offset="100%" stop-color="#05070d"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <g>
+    <rect x="205" y="205" width="248" height="182" rx="59" fill="#5fe1c0"/>
+    <polygon points="307,387 386,387 358,452" fill="#5fe1c0"/>
+    <g fill="#0c121e">
+      <rect x="240" y="243" width="120" height="15" rx="7.5"/>
+      <rect x="240" y="278" width="168" height="15" rx="7.5"/>
+      <rect x="240" y="313" width="92" height="15" rx="7.5"/>
+    </g>
+    <rect x="59" y="95" width="250" height="184" rx="59" fill="#ffc53d" stroke="#080c16" stroke-width="9"/>
+    <polygon points="205,279 130,279 156,345" fill="#ffc53d"/>
+    <g fill="#0c121e">
+      <rect x="94" y="134" width="122" height="15" rx="7.5"/>
+      <rect x="94" y="169" width="170" height="15" rx="7.5"/>
+      <rect x="94" y="204" width="94" height="15" rx="7.5"/>
+    </g>
+  </g>
+</svg>

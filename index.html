@@ -22,7 +22,7 @@
     --kr-size:21.8px;
   }
   html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);
-    font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+    font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR","Noto Sans Hebrew","Arial Hebrew","Segoe UI",Tahoma,system-ui,sans-serif;
     -webkit-font-smoothing:antialiased}
   body{overscroll-behavior-y:none;overflow:hidden}
   button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer}
@@ -99,6 +99,9 @@
   body.kwhite .card.other .tr{color:#f2f5fb}
   .card .src{margin:5px 0 0;font-size:18px;line-height:1.45;color:var(--muted);
     word-break:break-word;overflow-wrap:anywhere}
+  /* v9 — 히브리어·아랍어(RTL) 글자: 오른쪽 정렬 + 자간 0 (히브리어는 음수 자간이 어색) */
+  .card .tr.rtl,.card .src.rtl,.live .lt.rtl,.live .lv.rtl{text-align:right;letter-spacing:0;direction:rtl}
+  .mtext[dir="rtl"]{direction:rtl}
   .card.pending .tr{color:var(--dim);font-weight:700}
   .card.pending .tr::after{content:"번역 중…";font-size:15.8px;margin-left:6px;color:var(--dim);font-weight:600}
   .card.failed .tr{color:var(--danger);font-size:16.8px;font-weight:600}
@@ -201,6 +204,7 @@
     border:1px solid var(--line);font-size:19.4px;font-weight:700;text-align:left;min-width:0}
   .langopt .fl{font-size:24.5px;flex:0 0 auto}
   .langopt .nm{min-width:0;overflow-wrap:anywhere}
+  .langopt .nat{font-size:14.4px;font-weight:600;color:var(--muted);direction:rtl;margin-left:2px;flex:0 0 auto}
   .langopt.sel{border-color:var(--accent);background:#16213a;box-shadow:0 0 0 1px rgba(91,140,255,.35) inset}
   .langopt .chk{margin-left:auto;color:var(--accent);font-size:17.3px;opacity:0;flex:0 0 auto}
   .langopt.sel .chk{opacity:1}
@@ -401,6 +405,7 @@ var LANGS = [
   {code:'it',  bcp:'it-IT', sl:'it',    name:'이탈리아어',   flag:'🇮🇹'},
   {code:'pt',  bcp:'pt-BR', sl:'pt',    name:'포르투갈어',   flag:'🇧🇷'},
   {code:'ar',  bcp:'ar-SA', sl:'ar',    name:'아랍어',       flag:'🇸🇦'},
+  {code:'he',  bcp:'he-IL', sl:'he',    name:'히브리어',     flag:'🇮🇱', nat:'עברית', rtl:true},
   {code:'hi',  bcp:'hi-IN', sl:'hi',    name:'힌디어',       flag:'🇮🇳'},
   {code:'fil', bcp:'fil-PH',sl:'fil',   name:'필리핀어',     flag:'🇵🇭'},
   {code:'ms',  bcp:'ms-MY', sl:'ms',    name:'말레이어',     flag:'🇲🇾'}
@@ -408,7 +413,8 @@ var LANGS = [
 
 var LANG_NAME = {en:'영어', ja:'일본어', zh:'중국어', 'zh-CN':'중국어', es:'스페인어', fr:'프랑스어', vi:'베트남어',
   th:'태국어', de:'독일어', id:'인도네시아어', ru:'러시아어', it:'이탈리아어', pt:'포르투갈어', ar:'아랍어',
-  hi:'힌디어', fil:'필리핀어', tl:'필리핀어', ms:'말레이어', ko:'한국어', ko_kr:'한국어'};
+  hi:'힌디어', fil:'필리핀어', tl:'필리핀어', ms:'말레이어', ko:'한국어', ko_kr:'한국어',
+  he:'히브리어', iw:'히브리어', 'he-IL':'히브리어', 'iw-IL':'히브리어'};
 var SIZE_PX = {small:18.5, normal:21.8, large:28.6};
 var SIZE_LABEL = {small:'가 작게', normal:'가 보통', large:'가 크게'};
 var COLORS = {yellow:'#ffc53d', white:'#f2f5fb', mint:'#5fe1c0'};
@@ -437,6 +443,18 @@ var isTesting = /[?&]android=1/.test(location.search) || /[?&]mock=1/.test(locat
 
 function $(id){ return document.getElementById(id); }
 function curLang(){ for(var i=0;i<LANGS.length;i++) if(LANGS[i].code===state.lang) return LANGS[i]; return LANGS[0]; }
+
+/* ─────────────────────────── v9 — 히브리어·RTL ───────────────────────────
+   히브리어(עברית)는 오른쪽→왼쪽(RTL)으로 쓴다. 글자에 히브리어/아랍어 문자가 있고
+   한글이 없으면 dir="rtl" + 오른쪽 정렬을 붙인다(한국어 번역문은 그대로 왼쪽 정렬). */
+var RTL_RE = /[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+var HANGUL_RE = /[\uAC00-\uD7A3\u1100-\u11FF\u3130-\u318F]/;
+function isRtlLang(code){ var c = String(code||'').toLowerCase(); return c==='he'||c==='iw'||c==='ar'||c==='he-il'||c==='iw-il'||c==='ar-sa'; }
+function needsRtl(text){ var t = String(text||''); return RTL_RE.test(t) && !HANGUL_RE.test(t); }
+function setDir(el, rtl){ if(!el) return; el.setAttribute('dir', rtl ? 'rtl' : 'ltr'); el.classList.toggle('rtl', !!rtl); }
+/* Google 번역은 히브리어를 최신 'he'와 옛 'iw' 둘 다 받는다. 자동 감지도 'iw'로 오므로 'he'로 통일.
+   MyMemory 도 'he'를 받는다(ko|he, he|ko 확인). */
+function apiLang(code){ if(!code) return code; var c=String(code).toLowerCase(); if(c==='iw'||c==='he'||c==='he-il'||c==='iw-il') return 'he'; return code; }
 
 /* ─────────────────────────── DOM ─────────────────────────── */
 var logEl = $('log'), liveEl = $('live'), liveSrc = $('liveSrc'), liveTr = $('liveTr');
@@ -508,8 +526,8 @@ function fetchJSON(url, ms){
 
 /* 1순위: 구글 gtx (키 없음, CORS 허용). sl=auto 면 자동 감지 */
 function epGtx(text, from, to){
-  var u = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=' + encodeURIComponent(from) +
-          '&tl=' + encodeURIComponent(to) + '&dt=t&q=' + encodeURIComponent(text);
+  var u = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=' + encodeURIComponent(apiLang(from)) +
+          '&tl=' + encodeURIComponent(apiLang(to)) + '&dt=t&q=' + encodeURIComponent(text);
   return fetchJSON(u, 8000).then(function(d){
     var out = '', det = '';
     if(d && Array.isArray(d[0])){ for(var i=0;i<d[0].length;i++){ if(Array.isArray(d[0][i]) && typeof d[0][i][0]==='string') out += d[0][i][0]; } }
@@ -522,8 +540,8 @@ function epGtx(text, from, to){
 
 /* 1-b: 구글 확장용 엔드포인트 (CORS 전체 허용 · sl=auto 면 감지된 언어까지 돌려줌) */
 function epDict(text, from, to){
-  var u = 'https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=' + encodeURIComponent(from) +
-          '&tl=' + encodeURIComponent(to) + '&q=' + encodeURIComponent(text);
+  var u = 'https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=' + encodeURIComponent(apiLang(from)) +
+          '&tl=' + encodeURIComponent(apiLang(to)) + '&q=' + encodeURIComponent(text);
   return fetchJSON(u, 8000).then(function(d){
     var out = '', det = '';
     if(Array.isArray(d)){
@@ -540,9 +558,9 @@ function epDict(text, from, to){
 /* 2순위 폴백: MyMemory (하루 무료 한도 있음 · 자동 감지 지원) */
 function epMM(text, from, to){
   var q = text.length > 480 ? text.slice(0, 480) : text;
-  var src = (from === 'auto') ? 'Autodetect' : from;
+  var src = (from === 'auto') ? 'Autodetect' : apiLang(from);
   var u = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(q) +
-          '&langpair=' + encodeURIComponent(src + '|' + to);
+          '&langpair=' + encodeURIComponent(src + '|' + apiLang(to));
   return fetchJSON(u, 9000).then(function(d){
     var t = d && d.responseData ? (d.responseData.translatedText || '') : '';
     if(/MYMEMORY WARNING/i.test(t)) throw new Error('무료 한도 초과');
@@ -608,6 +626,7 @@ function addCard(mode, spoken){
   var el = cardEl(mode);
   el.dataset.id = 'c' + (++cardSeq);
   el.querySelector('.src').textContent = spoken;
+  setDir(el.querySelector('.src'), needsRtl(spoken));   /* v9: 히브리어 원문은 오른쪽→왼쪽 */
   el.querySelector('.tr').textContent = '';
   /* v6 — 독립 2컬럼 스택: 상대방 말은 #colOther, 내 말은 #colMe 안에 위→아래로 차곡차곡 쌓인다 */
   var col = (mode === 'other') ? colOther : colMe;
@@ -618,6 +637,7 @@ function addCard(mode, spoken){
     el.classList.remove('pending');
     if(failed) el.classList.add('failed');
     el.querySelector('.tr').textContent = translated;
+    setDir(el.querySelector('.tr'), failed ? false : needsRtl(translated));   /* v9: 히브리어 번역문은 RTL */
     var spk = el.querySelector('.spk');
     spk.addEventListener('click', function(){
       var L = curLang();
@@ -650,7 +670,9 @@ function pickVoice(bcp){
   var pre = bcp.split('-')[0].toLowerCase();
   var exact = voices.filter(function(v){ return (v.lang||'').toLowerCase().replace('_','-') === bcp.toLowerCase(); });
   if(exact.length) return exact[0];
-  var loose = voices.filter(function(v){ return (v.lang||'').toLowerCase().indexOf(pre) === 0; });
+  /* v9: 옛 안드로이드는 히브리어를 'iw-IL'로 등록한다 → he↔iw 서로 인정 */
+  var preAlt = pre === 'he' ? 'iw' : pre === 'iw' ? 'he' : '';
+  var loose = voices.filter(function(v){ var vl = (v.lang||'').toLowerCase(); return vl.indexOf(pre) === 0 || (preAlt && vl.indexOf(preAlt) === 0); });
   return loose.length ? loose[0] : null;
 }
 
@@ -750,7 +772,8 @@ var ttsNoticeFor = '', voiceRetryTried = false;
 function showTtsNotice(label){
   ttsNoticeFor = label;
   noticeTextEl.innerHTML = '이 폰에 <b>' + label + '</b> 목소리가 없어 <b>글자로만</b> 보여 드려요. ' +
-    '폰 설정 → 언어 및 입력 → 텍스트 음성 변환에서 무료로 설치할 수 있어요.';
+    '폰 설정 → 언어 및 입력 → 텍스트 음성 변환에서 무료로 설치할 수 있어요.' +
+    (label === '히브리어' ? ' (히브리어는 Google 음성 서비스 → 음성 데이터 설치에서 <b>עברית</b> 선택)' : '');
   noticeEl.classList.add('on');
 }
 function hideNotice(){ noticeEl.classList.remove('on'); ttsNoticeFor = ''; }
@@ -963,6 +986,12 @@ function onError(e){
     return;
   }
   if(autoTry){ armWaiting(); return; }       // v8: 제스처 전 자동 시작 차단 → 에러 배너 대신 탭 대기
+  if(err === 'language-not-supported'){
+    stopListening(true);
+    setStatus('err', curLang().name + ' 음성인식 미지원');
+    toast('이 폰 브라우저가 ' + curLang().name + ' 음성인식을 지원하지 않아요. 크롬·Google 음성 서비스를 최신으로 바꿔 주세요. 번역 글자와 읽기는 그대로 쓸 수 있어요.', 5200);
+    return;
+  }
   if(err === 'not-allowed' || err === 'service-not-allowed'){
     stopListening(true);
     setStatus('err', '마이크 권한이 필요해요');
@@ -1001,6 +1030,7 @@ function showInterim(text){
   lastShown = text;
   showLive(true);
   liveSrc.textContent = text;
+  setDir(liveSrc, needsRtl(text));
   if(mode === 'other') liveTr.classList.add('wait');
   scrollBottom();
 
@@ -1018,6 +1048,7 @@ function showInterim(text){
         if(snapshot !== lastShown || !listening) return;
         liveTr.classList.remove('wait');
         liveTr.textContent = res.text;
+        setDir(liveTr, needsRtl(res.text));
       }).catch(function(){});
     }, 60);
   }
@@ -1031,7 +1062,9 @@ function handleFinal(text){
   clearTimeout(interimTimer);
   lastShown = '';
   liveSrc.textContent = '';
+  setDir(liveSrc, false);
   liveTr.textContent = '번역 중…';
+  setDir(liveTr, false);
   liveTr.classList.add('wait');
 
   var myMode = mode;
@@ -1048,6 +1081,7 @@ function handleFinal(text){
     if(myMode === 'other' && res.detected) offerLangSwitch(c.el, res.detected);
     liveTr.classList.remove('wait');
     liveTr.textContent = '';
+    setDir(liveSrc, false); setDir(liveTr, false);
     // v2: 양쪽 모두 자동 읽기 — 내 말은 상대 언어로, 상대 말은 한국어로
     var saying = false;
     try{
@@ -1084,6 +1118,7 @@ function handleFinal(text){
 function offerLangSwitch(el, detected){
   var code = String(detected).toLowerCase();
   if(code.indexOf('zh') === 0) code = 'zh';
+  if(code === 'iw' || code.indexOf('he') === 0) code = 'he';   /* v9: 구글 자동 감지는 히브리어를 'iw'로도 돌려준다 */
   if(code.indexOf('fil') === 0 || code === 'tl') code = 'fil';
   if(code.indexOf('pt') === 0) code = 'pt';
   var target = null;
@@ -1138,8 +1173,8 @@ function showLive(on){
     if(liveEl.parentNode !== col || col.lastElementChild !== liveEl) col.appendChild(liveEl);
     if(!wasOn) scrollBottom();
   }
-  if(!on){ liveSrc.textContent = ''; liveTr.textContent = ''; liveTr.classList.remove('wait'); lastShown=''; }
-  else if(!liveSrc.textContent) liveTr.textContent = '듣는 중…';
+  if(!on){ liveSrc.textContent = ''; liveTr.textContent = ''; liveTr.classList.remove('wait'); lastShown=''; setDir(liveSrc, false); setDir(liveTr, false); }
+  else if(!liveSrc.textContent){ liveTr.textContent = '듣는 중…'; setDir(liveTr, false); }
 }
 
 function toggleMode(m){
@@ -1225,10 +1260,13 @@ function renderMirror(){
     near.innerHTML = '<span class="mempty">내게 보이는 화면</span>';
     $('mFarTag').textContent = '🗣️ 상대방 화면 · ' + L.name;
     $('mNearTag').textContent = '🇰🇷 내 화면 · 한국어';
+    setDir(far, false); setDir(near, false);
     return;
   }
   far.textContent = latest.foreign;
   near.textContent = latest.korean;
+  setDir(far, needsRtl(latest.foreign));
+  setDir(near, needsRtl(latest.korean));
   $('mFarTag').textContent = '🗣️ ' + L.name + ' 화면';
   $('mNearTag').textContent = '🇰🇷 내 화면 · 한국어';
   fitText(far, Math.max(36, big + 9.6), 18);
@@ -1260,9 +1298,10 @@ function buildLangList(){
     var b = document.createElement('button');
     b.className = 'langopt' + (L.code === state.lang ? ' sel' : '');
     b.type = 'button';
-    b.innerHTML = '<span class="fl"></span><span class="nm"></span><span class="chk">✓</span>';
+    b.innerHTML = '<span class="fl"></span><span class="nm"></span>' + (L.nat ? '<span class="nat"></span>' : '') + '<span class="chk">✓</span>';
     b.querySelector('.fl').textContent = L.flag;
     b.querySelector('.nm').textContent = L.name;
+    if(L.nat) b.querySelector('.nat').textContent = L.nat;
     b.addEventListener('click', function(){
       state.lang = L.code; lsSet('lang', L.code);
       $('langFlag').textContent = L.flag;
@@ -1407,6 +1446,10 @@ window.__lt = {
   latest: function(){ return latest; },
   health: function(){ return engineHealth; },
   errors: function(){ return ERRORS; },
+  langs: LANGS,
+  needsRtl: needsRtl,
+  apiLang: apiLang,
+  setDir: setDir,
   voiceCount: function(){ return voices.length; },
   setMirror: setMirror,
   speak: speak,
